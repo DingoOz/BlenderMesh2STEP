@@ -99,6 +99,12 @@ That's the semi-automatic, human-in-the-loop model proven by the
 [Reverse](https://github.com/nico-schluter/Reverse) Fusion 360 add-in — robust,
 because *you* supply the one thing a mesh can't: intent.
 
+Two worked examples show it end to end:
+[reverse-engineering a noisy scanned bracket](examples/REVERSE_WALKTHROUGH.md)
+(damaged mesh → repaired → measured → one watertight solid) and the
+[flange coupling](examples/COUPLING_WALKTHROUGH.md) (nine forward-built
+features → one boolean-merged STEP).
+
 ## Build with STEP primitives (forward modeling)
 
 You don't have to start from a mesh. The **Build — STEP Primitives** panel adds

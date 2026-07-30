@@ -33,3 +33,6 @@ docs/*.synctex.gz
 # Example STEP deliverables are tracked (test-output .step elsewhere is not)
 !examples/*.step
 !examples/*.stp
+
+# Blender backup files
+*.blend1

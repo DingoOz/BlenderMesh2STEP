@@ -92,6 +92,12 @@ and arcs extruded along an axis. Today those fall through to faceted
 ### Phase 6 — Richer volumetric solid-fit
 - Extend `fitting/solidfit.py` beyond sphere/cylinder/box: inscribed cones
   and tori, finer SDF sampling, non-PCA cylinder axes.
+- Known gap (found writing the scan-bracket example, 2026-07-30): the box
+  candidate PCA-orients on ALL remaining voxels and shrinks uniformly from
+  the centroid, so it cannot inscribe either slab of an L-shaped volume —
+  an L-bracket decomposes as a handful of small spheres at ~6% coverage.
+  Candidate fix: seed boxes from axis-aligned distance-field maxima and grow
+  per-face instead of shrinking globally.
 
 ### Deferred decisions
 - **Flip the healing defaults (`merge_solids` on):** deferred one release.
