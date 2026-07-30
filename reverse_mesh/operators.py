@@ -1937,30 +1937,59 @@ class REVERSE_OT_install_occt(Operator):
     """Download and install the OpenCASCADE binding (cadquery-ocp) for STEP export.
 
     Installs into the add-on's user folder (not Blender's read-only files), so it
-    survives Blender updates and needs no admin rights. ~100 MB download.
+    survives Blender updates and needs no admin rights. ~220 MB download (the
+    binding plus the VTK libraries it links against).
+
+    Offline machines: run ``pip download cadquery-ocp -d <folder>`` on a machine
+    with the same OS and Python as this Blender, copy the folder over, and use
+    'Install from downloaded wheels' to point at it — no network needed.
     """
 
     bl_idname = "reverse.install_occt"
     bl_label = "Install OCCT (cadquery-ocp)"
     bl_options = {"REGISTER"}
 
+    offline: BoolProperty(
+        name="From downloaded wheels",
+        description=("Install from a folder of already-downloaded .whl files "
+                     "instead of PyPI — for machines without internet access. "
+                     "The folder must hold cadquery-ocp and its dependencies "
+                     "for this exact OS and Python (get them elsewhere with "
+                     "'pip download cadquery-ocp')"),
+        default=False, options={"SKIP_SAVE"})
+    directory: StringProperty(subtype="DIR_PATH", options={"SKIP_SAVE", "HIDDEN"})
+
     @classmethod
     def poll(cls, context):
         ensure_occt_on_path()
         return not occ_export.is_available()
+
+    def invoke(self, context, event):
+        if self.offline:
+            context.window_manager.fileselect_add(self)
+            return {"RUNNING_MODAL"}
+        return self.execute(context)
 
     def execute(self, context):
         target = occt_lib_dir(create=True)
         if not target:
             self.report({"ERROR"}, "Could not resolve the add-on data folder")
             return {"CANCELLED"}
+        source = ["cadquery-ocp"]
+        if self.offline:
+            if not self.directory or not os.path.isdir(self.directory):
+                self.report({"ERROR"},
+                            "Pick the folder holding the downloaded wheel files "
+                            "(made with 'pip download cadquery-ocp')")
+                return {"CANCELLED"}
+            source = ["--no-index", "--find-links", self.directory, "cadquery-ocp"]
         context.window.cursor_set("WAIT")
         try:
             subprocess.run([sys.executable, "-m", "ensurepip"],
                            capture_output=True, text=True)
             result = subprocess.run(
                 [sys.executable, "-m", "pip", "install", "--upgrade",
-                 "--target", target, "cadquery-ocp"],
+                 "--target", target] + source,
                 capture_output=True, text=True,
             )
         except Exception as exc:

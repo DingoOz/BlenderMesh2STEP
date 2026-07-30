@@ -643,6 +643,26 @@ def main():
             fail("missing-OCCT report does not explain the refusal")
         print("[ok] backend=OCCT without the kernel → CANCELLED, no file")
 
+        # Offline installer: a missing wheel folder must refuse before touching
+        # pip; an empty one must surface pip's failure, not half-install.
+        expect_refused(
+            lambda: bpy.ops.reverse.install_occt(
+                offline=True, directory=os.path.join(os.path.dirname(__file__),
+                                                     "no_such_wheels_dir")),
+            "offline OCCT install with a missing folder")
+        empty_dir = os.path.join(os.path.dirname(__file__), "smoke_empty_wheels")
+        os.makedirs(empty_dir, exist_ok=True)
+        try:
+            expect_refused(
+                lambda: bpy.ops.reverse.install_occt(offline=True,
+                                                     directory=empty_dir),
+                "offline OCCT install from an empty folder")
+        finally:
+            os.rmdir(empty_dir)
+        if _occ.is_available():
+            fail("failed offline installs must not leave OCCT importable")
+        print("[ok] offline OCCT install refuses missing/empty wheel folders")
+
     # An unwritable destination is an ERROR toast, not a raw traceback.
     bad_path = os.path.join(os.path.dirname(__file__), "no_such_dir_xyz", "x.step")
     expect_refused(

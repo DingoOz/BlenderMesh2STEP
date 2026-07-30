@@ -342,6 +342,8 @@ class REVERSE_PT_features(Panel):
             col.label(text="Needed for holes, merged solids, validation")
             col.operator("reverse.install_occt", icon="IMPORT",
                          text="Install OCCT (recommended)")
+            col.operator("reverse.install_occt", icon="FILE_FOLDER",
+                         text="Install from downloaded wheels…").offline = True
 
 
 class REVERSE_PT_inspect(Panel):
