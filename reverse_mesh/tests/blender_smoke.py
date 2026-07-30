@@ -25,6 +25,21 @@ def fail(msg):
     sys.exit(1)
 
 
+def expect_refused(call, what):
+    """Run an operator expected to refuse the export.
+
+    ``bpy.ops`` raises RuntimeError when an operator reports ``{'ERROR'}``, so a
+    refusal reaches a script either as that exception or as ``{'CANCELLED'}``;
+    both count.
+    """
+    try:
+        res = call()
+    except RuntimeError:
+        return
+    if res != {"CANCELLED"}:
+        fail(f"{what} returned {res} (expected a refusal)")
+
+
 def main():
     reverse_mesh.register()
     print("[ok] registered")
@@ -490,6 +505,62 @@ def main():
     if abs(r_manual - 2.0) > 1e-3:
         fail(f"manual scale=1: expected pass-through radius 2, got {r_manual}")
     print("[ok] unit-aware export scale (scene mm / scene m / manual)")
+
+    # Fail-loud export: a *runtime* OCCT failure must never fall through to the
+    # pure-Python writer, which cannot cut — that would hand back a plausible
+    # file with its holes filled in.
+    from reverse_mesh import occ_export as _occ
+    from reverse_mesh.operators import PY_FALLBACK_HINT
+    _real_export, _real_avail = _occ.export, _occ.is_available
+    out_fail = os.path.join(os.path.dirname(__file__), "smoke_occt_fail.step")
+    if os.path.exists(out_fail):
+        os.remove(out_fail)
+
+    def _boom(*a, **kw):
+        raise RuntimeError("synthetic kernel failure")
+
+    _occ.export, _occ.is_available = _boom, (lambda: True)
+    try:
+        expect_refused(
+            lambda: bpy.ops.reverse.export_step(filepath=out_fail, unit="MM",
+                                                backend="OCCT"),
+            "OCCT runtime failure")
+    finally:
+        _occ.export, _occ.is_available = _real_export, _real_avail
+    if os.path.exists(out_fail):
+        fail("OCCT runtime failure left a file behind — must write nothing")
+    rep = bpy.context.scene.reverse.last_report
+    if "synthetic kernel failure" not in rep or PY_FALLBACK_HINT not in rep:
+        fail(f"failed-export report lacks the error or recovery hint: {rep!r}")
+    if "Traceback" not in rep:
+        fail("failed-export report lacks the traceback")
+    print("[ok] OCCT runtime failure → CANCELLED, no file, error+hint in report")
+
+    # Backend explicitly OCCT while it is not installed: refuse up front rather
+    # than quietly downgrading to the writer that cannot cut.
+    if not _occ.is_available():
+        out_no_occt = os.path.join(os.path.dirname(__file__), "smoke_no_occt.step")
+        if os.path.exists(out_no_occt):
+            os.remove(out_no_occt)
+        expect_refused(
+            lambda: bpy.ops.reverse.export_step(filepath=out_no_occt, unit="MM",
+                                                backend="OCCT"),
+            "backend=OCCT without the kernel")
+        if os.path.exists(out_no_occt):
+            fail("backend=OCCT without OCCT wrote a file anyway")
+        if "not installed" not in bpy.context.scene.reverse.last_report:
+            fail("missing-OCCT report does not explain the refusal")
+        print("[ok] backend=OCCT without the kernel → CANCELLED, no file")
+
+    # An unwritable destination is an ERROR toast, not a raw traceback.
+    bad_path = os.path.join(os.path.dirname(__file__), "no_such_dir_xyz", "x.step")
+    expect_refused(
+        lambda: bpy.ops.reverse.export_step(filepath=bad_path, unit="MM",
+                                            backend="PUREPYTHON"),
+        "export to an unwritable path")
+    if "Could not write" not in bpy.context.scene.reverse.last_report:
+        fail("unwritable-path report does not name the write failure")
+    print("[ok] unwritable export path → clean CANCELLED")
 
     # Whole-mesh auto-decompose (global-optimization path). A subdivided cube must
     # come back as 6 planes in a SEPARATE 'Reverse Auto' collection, tagged AUTO,

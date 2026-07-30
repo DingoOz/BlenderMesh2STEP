@@ -179,3 +179,23 @@
 - **Root cause:** `fit_revolve` sampled each face's normal line at the face centroid only.
 - **Fix applied:** The system now pairs every face *vertex* with its face normal (vertices sit off the mid-plane, breaking the concurrency), and the moment terms are centred for conditioning.
 - **Prevention rule:** When solving for geometry from a homogeneous linear system, check the null-space dimension assumption against symmetric sample configurations (rings, mirror-symmetric centroids); prefer sampling at vertices over centroids when centroids can be collinear/concurrent by symmetry.
+
+### Runtime OCCT failure silently degraded to the writer that cannot cut — 2026-07-30
+
+- **Severity:** Critical
+- **Category:** Logic
+- **File(s):** `reverse_mesh/operators.py` (REVERSE_OT_export_step)
+- **Pattern:** Catching an exception from the capable backend and *continuing* into a less capable fallback that cannot honour the same semantics, then returning success. Here any exception from `occ_export.export` fell through to the pure-Python writer, which has no boolean kernel: a part whose SUBTRACT cutters had already been accepted by the UI was written with every hole filled in, reported `{"FINISHED"}`, and left a Validation Report that never mentioned the kernel error. The output is plausible, imports cleanly, and is wrong for manufacture.
+- **Root cause:** The fallback was written for the *pre-flight* case ("OCCT is not installed"), which is knowable before any geometry is built, and was then reused for the *runtime* case ("OCCT started and failed"), where the feature set has already been committed to a boolean workflow.
+- **Fix applied:** A runtime OCCT failure now deletes any partial output, records the exception plus a truncated traceback and an explicit recovery hint in `last_report`, reports `{"ERROR"}` and returns `{"CANCELLED"}`. Backend `OCCT` selected while the kernel is missing likewise refuses instead of downgrading. `AUTO` keeps its pre-flight fallback, which the export dialog already warns about.
+- **Prevention rule:** A fallback path is only legitimate when the choice is made *before* work starts and the caller was told what it gives up. Never convert a mid-operation failure of the capable backend into a success on the degraded one — fail, delete partial output, and state the one deliberate way to override.
+
+### Blender test scripts exited 0 on an uncaught exception — 2026-07-30
+
+- **Severity:** High
+- **Category:** Configuration
+- **File(s):** `.github/workflows/tests.yml`, `reverse_mesh/tests/blender_smoke.py`
+- **Pattern:** Running a test script with `blender --background --python script.py` and treating the process exit code as the verdict. Blender prints the traceback but still exits 0, so a script that dies half-way through — skipping every remaining assertion — reports success to CI. Compounding it: `bpy.ops` converts an operator's `{"ERROR"}` report into a raised `RuntimeError`, so any test asserting on a refusing operator raises unless it catches that.
+- **Root cause:** `--python-exit-code` was never set, and the suite's own `fail()` helper uses `sys.exit(1)`, which masked the gap: every deliberate failure exited correctly, so nobody noticed accidental ones did not.
+- **Fix applied:** Both Blender CI steps now pass `--python-exit-code 1`; `blender_smoke.py` gained an `expect_refused()` helper that accepts either the `RuntimeError` or `{"CANCELLED"}` from an operator that refuses.
+- **Prevention rule:** Always run Blender test scripts with `--python-exit-code 1`. When asserting that an operator refuses, never compare the return value alone — an `{"ERROR"}` report raises `RuntimeError` through `bpy.ops`, so wrap the call.
