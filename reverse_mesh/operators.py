@@ -6,6 +6,7 @@ import math
 import os
 import subprocess
 import sys
+import traceback
 
 import bmesh
 import bpy
@@ -1439,6 +1440,15 @@ def _feature_from_object(obj, user_scale):
             "op": op, "cut": cut, "group": group}
 
 
+# Shown after a refused export so the user knows the one deliberate way to get a
+# file out of a part OCCT could not build.
+PY_FALLBACK_HINT = ("To write a reference-only file anyway, re-export with "
+                    "Backend: Pure Python — cutters will NOT be cut.")
+
+# Kept short enough to read in the report panel; the console still has the rest.
+_TRACEBACK_LINES = 30
+
+
 def _format_report(info):
     """Build the human-readable validation report from an occ_export ExportReport."""
     lines = []
@@ -1648,11 +1658,14 @@ class REVERSE_OT_export_step(Operator, ExportHelper):
         will_use_occt = occ_ok and self.backend != "PUREPYTHON"
 
         layout.prop(self, "backend")
-        if not will_use_occt:
+        if self.backend == "OCCT" and not occ_ok:
             warn = layout.column(align=True)
             warn.alert = True
-            if self.backend == "OCCT" and not occ_ok:
-                warn.label(text="OCCT not installed — will fall back", icon="ERROR")
+            warn.label(text="OCCT not installed — export will be", icon="ERROR")
+            warn.label(text="refused. Install it, or pick Pure Python.")
+        elif not will_use_occt:
+            warn = layout.column(align=True)
+            warn.alert = True
             warn.label(text="Pure-Python writer: cutters are NOT cut,", icon="ERROR")
             warn.label(text="no merging, watertightness or validation")
             layout.prop(self, "py_cutters")
@@ -1736,12 +1749,19 @@ class REVERSE_OT_export_step(Operator, ExportHelper):
                 self.report({"WARNING"}, f"PMI sidecar failed: {exc}")
 
         ensure_occt_on_path()
+        # AUTO decides the backend *before* any geometry is built, so falling back
+        # to the pure-Python writer here is an informed choice the dialog warned
+        # about. A failure once OCCT is running is different — see below.
         use_occt = self.backend == "OCCT" or (self.backend == "AUTO" and occ_export.is_available())
         if self.backend == "OCCT" and not occ_export.is_available():
-            self.report({"WARNING"}, "OCCT not installed — use the Install button. Falling back to pure-Python.")
-            use_occt = False
+            msg = ("OCCT kernel not installed — install it from the Reverse panel, "
+                   "or choose Backend: Pure Python to write a reference-only file.")
+            self.report({"ERROR"}, msg)
+            context.scene.reverse.last_report = "\n".join(drift_warnings + [msg])
+            return {"CANCELLED"}
 
         if use_occt:
+            pre_existing = os.path.exists(self.filepath)
             try:
                 info = occ_export.export(features, self.filepath, unit=self.unit,
                                          merge=self.merge_solids,
@@ -1756,7 +1776,22 @@ class REVERSE_OT_export_step(Operator, ExportHelper):
                 self.report({"INFO"}, f"Exported via OCCT: {info}")
                 return {"FINISHED"}
             except Exception as exc:
-                self.report({"WARNING"}, f"OCCT export failed ({exc}); using pure-Python")
+                # Never silently fall back: the pure-Python writer cannot subtract,
+                # so a part with cutters would land as a plausible file with its
+                # holes filled in. Refuse, and say exactly how to override.
+                if not pre_existing and os.path.exists(self.filepath):
+                    try:
+                        os.remove(self.filepath)
+                    except OSError:
+                        pass
+                tb = traceback.format_exc().strip().splitlines()[-_TRACEBACK_LINES:]
+                context.scene.reverse.last_report = "\n".join(
+                    drift_warnings
+                    + [f"OCCT export FAILED: {exc}", "", *tb, "", PY_FALLBACK_HINT])
+                self.report({"ERROR"},
+                            f"OCCT export failed ({exc}) — no file written. "
+                            "See the Validation Report panel.")
+                return {"CANCELLED"}
 
         n_cut = sum(1 for f in features if f.get("op") == "SUBTRACT")
         if n_cut == len(features) and self.py_cutters == "SKIP":
@@ -1773,15 +1808,23 @@ class REVERSE_OT_export_step(Operator, ExportHelper):
             pmi=self.semantic_pmi,
             cutter_mode=self.py_cutters,
         )
-        with open(self.filepath, "w", encoding="ascii", errors="replace") as fp:
-            fp.write(text)
+        try:
+            with open(self.filepath, "w", encoding="ascii", errors="replace") as fp:
+                fp.write(text)
+        except OSError as exc:
+            msg = f"Could not write {self.filepath}: {exc.strerror or exc}"
+            self.report({"ERROR"}, msg)
+            context.scene.reverse.last_report = "\n".join(drift_warnings + [msg])
+            return {"CANCELLED"}
 
         report_lines = list(drift_warnings)
         if n_cut:
             verb = {"SKIP": "skipped",
                     "MARK": "written as red 'cutter:' reference solids",
                     "SOLID": "written as plain solids (holes appear filled)"}[self.py_cutters]
-            msg = f"Pure-Python writer cannot subtract — {n_cut} cutter(s) {verb}"
+            msg = (f"Pure-Python writer cannot subtract — {n_cut} cutter(s) {verb}. "
+                   "This file is NOT part material — reference only; "
+                   "use the OCCT backend for a cut solid.")
             self.report({"WARNING"}, msg)
             report_lines.append(msg)
         report_lines.append(

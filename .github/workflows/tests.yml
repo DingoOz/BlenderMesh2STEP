@@ -102,8 +102,10 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -yq libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libegl1 libsm6
 
+      # --python-exit-code: without it Blender exits 0 even when the script dies
+      # on an uncaught exception, so a broken test would pass silently.
       - name: Blender integration smoke test
-        run: $HOME/blender/blender --background --python reverse_mesh/tests/blender_smoke.py
+        run: $HOME/blender/blender --background --python-exit-code 1 --python reverse_mesh/tests/blender_smoke.py
 
       - name: Forward-build workflow test
-        run: $HOME/blender/blender --background --python reverse_mesh/tests/test_forward.py
+        run: $HOME/blender/blender --background --python-exit-code 1 --python reverse_mesh/tests/test_forward.py
