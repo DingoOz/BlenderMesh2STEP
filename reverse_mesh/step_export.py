@@ -792,9 +792,21 @@ def _style(w, item_id, color):
 
 
 def _units_context(w, unit):
-    """Return ``(context_id, length_unit_id)`` — the latter for PMI measures."""
-    prefix = {"MM": ".MILLI.", "M": "$", "IN": ".MILLI."}.get(unit, ".MILLI.")
-    length = w.add(f"( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT({prefix},.METRE.) )")
+    """Return ``(context_id, length_unit_id)`` — the latter for PMI measures.
+
+    Inches are not an SI unit: they must be declared as a CONVERSION_BASED_UNIT
+    of 25.4 mm, not as a millimetre prefix, or the file says 'mm' while the
+    coordinates are inches and every consumer reads the part 25.4x too small.
+    """
+    if unit == "IN":
+        mm = w.add("( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.) )")
+        exps = w.add("DIMENSIONAL_EXPONENTS(1.,0.,0.,0.,0.,0.,0.)")
+        factor = w.add(f"LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE({_num(25.4)}),{mm})")
+        length = w.add(
+            f"( CONVERSION_BASED_UNIT('INCH',{factor}) LENGTH_UNIT() NAMED_UNIT({exps}) )")
+    else:
+        prefix = {"MM": ".MILLI.", "M": "$"}.get(unit, ".MILLI.")
+        length = w.add(f"( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT({prefix},.METRE.) )")
     angle = w.add("( NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.) )")
     solid = w.add("( NAMED_UNIT(*) SI_UNIT($,.STERADIAN.) SOLID_ANGLE_UNIT() )")
     unc = w.add(

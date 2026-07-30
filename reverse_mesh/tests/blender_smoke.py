@@ -506,6 +506,25 @@ def main():
         fail(f"manual scale=1: expected pass-through radius 2, got {r_manual}")
     print("[ok] unit-aware export scale (scene mm / scene m / manual)")
 
+    # A scene with no unit system has no physical scale, so the exporter can only
+    # assume 1 BU = 1 output unit. That assumption is invisible in the file, so
+    # it has to be stated in the report.
+    us.system = "NONE"
+    if bpy.ops.reverse.export_step(filepath=out_units, unit="MM") != {"FINISHED"}:
+        fail("unitless-scene export failed")
+    if "unit system is 'none'" not in bpy.context.scene.reverse.last_report.lower():
+        fail(f"unitless scene not flagged: {bpy.context.scene.reverse.last_report!r}")
+    if abs(_max_cyl_radius(out_units) - 2.0) > 1e-3:
+        fail("unitless scene should pass coordinates through unchanged")
+    # A manual scale is a deliberate choice, so it must NOT raise the warning.
+    if bpy.ops.reverse.export_step(filepath=out_units, unit="MM", scale_mode="MANUAL",
+                                   scale=10.0) != {"FINISHED"}:
+        fail("manual-scale export in a unitless scene failed")
+    if "unit system is 'none'" in bpy.context.scene.reverse.last_report.lower():
+        fail("manual scale should not warn about the scene unit system")
+    us.system = "METRIC"
+    print("[ok] unitless scene flagged in the report; manual scale exempt")
+
     # Fail-loud export: a *runtime* OCCT failure must never fall through to the
     # pure-Python writer, which cannot cut — that would hand back a plausible
     # file with its holes filled in.
