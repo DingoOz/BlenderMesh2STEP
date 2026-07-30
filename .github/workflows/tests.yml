@@ -109,3 +109,8 @@ jobs:
 
       - name: Forward-build workflow test
         run: $HOME/blender/blender --background --python-exit-code 1 --python reverse_mesh/tests/test_forward.py
+
+      # The scan-bracket generator replays the reverse-engineering walkthrough
+      # and dies if any documented claim (repair, fits, recovered dims) breaks.
+      - name: Scan-bracket walkthrough example
+        run: $HOME/blender/blender --background --python-exit-code 1 --python examples/build_scan_bracket.py
