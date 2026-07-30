@@ -674,6 +674,38 @@ def main():
     except OSError:
         pass
 
+    # Two loose bodies with merge off is the most common export surprise, and
+    # 'Fillets as real blends' silently does nothing without a single base body.
+    two_bodies = [
+        {"kind": "BOX", "op": "ADD", "name": "left", "params": {
+            "center": (0, 0, 0), "ax": (1, 0, 0), "ay": (0, 1, 0), "az": (0, 0, 1),
+            "hx": 1.0, "hy": 1.0, "hz": 1.0}},
+        {"kind": "BOX", "op": "ADD", "name": "right", "params": {
+            "center": (10, 0, 0), "ax": (1, 0, 0), "ay": (0, 1, 0), "az": (0, 0, 1),
+            "hx": 1.0, "hy": 1.0, "hz": 1.0}},
+        {"kind": "FILLET", "op": "ADD", "name": "round", "params": {
+            "base": (0, 0, 0), "axis": (0, 0, 1), "ref": (1, 0, 0), "radius": 0.4,
+            "u_min": 0.0, "u_max": math.pi / 2, "height": 2.0}},
+    ]
+    out_tb = os.path.join(os.path.dirname(__file__), "occ_twobody.step")
+    info_tb = occ_export.export(two_bodies, out_tb, unit="MM", merge=False,
+                                blend_fillets=True)
+    tb_notes = " ".join(getattr(info_tb, "notes", []))
+    if "separate bodies" not in tb_notes:
+        fail(f"multi-body result not reported: {tb_notes!r}")
+    if "did nothing" not in tb_notes or "Merge into one solid" not in tb_notes:
+        fail(f"no-op fillet blend not explained: {tb_notes!r}")
+    # Merging removes both caveats.
+    info_m = occ_export.export(two_bodies, out_tb, unit="MM", merge=True,
+                               blend_fillets=True)
+    if any("separate bodies" in n for n in getattr(info_m, "notes", [])):
+        fail("merged export should not report separate bodies")
+    print("[ok] multi-body + no-op fillet blend explained; merge clears both")
+    try:
+        os.remove(out_tb)
+    except OSError:
+        pass
+
     # An inch file must be *read back* at its true size. The pure-Python writer
     # declares the unit itself, so a wrong declaration (inches labelled as mm)
     # is only visible as an absolute dimension after a real kernel import —

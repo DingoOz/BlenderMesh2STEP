@@ -104,6 +104,12 @@ def _add_feature(context, settings, result, src_obj, *, build_object, operation,
     item.runner_up = runner_up
     item.source_object = src_obj.name
     item.source_faces = source_faces
+    # A fit worse than the working tolerance is the one thing a user must not
+    # lose to a vanishing toast — keep it on the feature itself.
+    item.status = (f"Fit deviates {result.rel_rms * 100:.2f}% of the region size "
+                   f"(tolerance {settings.tolerance * 100:.2f}%) — check the "
+                   "selection or re-fit"
+                   if result.rel_rms > settings.tolerance else "")
     settings.active_feature = len(settings.features) - 1
     return item
 
@@ -1474,6 +1480,20 @@ PY_FALLBACK_HINT = ("To write a reference-only file anyway, re-export with "
 # Kept short enough to read in the report panel; the console still has the rest.
 _TRACEBACK_LINES = 30
 
+# Statuses written by the exporter carry this prefix so each export can clear
+# its own leftovers without touching the fit-quality warning on a feature.
+EXPORT_STATUS_PREFIX = "Last export: "
+
+
+def _apply_export_status(scene, per_object):
+    """Refresh export-origin feature statuses from ``{object_name: message}``."""
+    for feat in scene.reverse.features:
+        if feat.status.startswith(EXPORT_STATUS_PREFIX):
+            feat.status = ""
+        msg = per_object.get(feat.object_name)
+        if msg:
+            feat.status = EXPORT_STATUS_PREFIX + msg
+
 
 def _format_report(info):
     """Build the human-readable validation report from an occ_export ExportReport."""
@@ -1706,6 +1726,17 @@ class REVERSE_OT_export_step(Operator, ExportHelper):
         box.enabled = will_use_occt
         box.label(text="Booleans / healing (OCCT)")
         box.prop(self, "merge_solids")
+        # Several additive features and no merge is how a part arrives in CAD as
+        # a pile of loose bodies; say it before the export, not only after.
+        if will_use_occt and not self.merge_solids:
+            n_add = sum(1 for o in context.scene.objects
+                        if "reverse" in o
+                        and (o["reverse"]["op"] if "op" in o["reverse"].keys() else "ADD") == "ADD")
+            if n_add > 1:
+                hint = box.column(align=True)
+                hint.alert = True
+                hint.label(text=f"{n_add} additive features will export as", icon="INFO")
+                hint.label(text="separate bodies, not one part.")
         box.prop(self, "ordered_booleans")
         box.prop(self, "blend_fillets")
         box.prop(self, "cutter_overshoot")
@@ -1818,6 +1849,7 @@ class REVERSE_OT_export_step(Operator, ExportHelper):
                                          blend_fillets=self.blend_fillets)
                 context.scene.reverse.last_report = "\n".join(
                     prelude + [_format_report(info)])
+                _apply_export_status(context.scene, {})
                 self.report({"INFO"}, f"Exported via OCCT: {info}")
                 return {"FINISHED"}
             except Exception as exc:
@@ -1863,6 +1895,15 @@ class REVERSE_OT_export_step(Operator, ExportHelper):
             return {"CANCELLED"}
 
         report_lines = list(prelude)
+        # Mark every cutter that this backend could not actually cut, so the
+        # feature list still shows it after the toast is gone.
+        per_feature = {"SKIP": "omitted from the STEP — pure-Python cannot subtract",
+                       "MARK": "written as a red reference solid, not cut",
+                       "SOLID": "written as a plain solid — the hole appears filled"}
+        _apply_export_status(
+            context.scene,
+            {f["name"]: per_feature[self.py_cutters]
+             for f in features if f.get("op") == "SUBTRACT"})
         if n_cut:
             verb = {"SKIP": "skipped",
                     "MARK": "written as red 'cutter:' reference solids",
