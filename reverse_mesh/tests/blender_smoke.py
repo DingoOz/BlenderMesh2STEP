@@ -225,6 +225,19 @@ def main():
         fail(f"single fit with a drop must still report the shortfall: {msg!r}")
     print("[ok] fit summary names dropped regions ('4 of 6 … skipped')")
 
+    # Same principle for solid decompose: open edges corrupt the SDF signs, so
+    # the summary must flag them and point at the remediation.
+    from reverse_mesh.operators import solid_summary
+    lvl, msg = solid_summary(3, 0.93, 5, 0.8)
+    if lvl != {"WARNING"} or "5 open edge(s)" not in msg:
+        fail(f"open edges not flagged in solid summary: {lvl} {msg!r}")
+    if "Select Non-Manifold" not in msg:
+        fail(f"solid summary does not point at the remediation: {msg!r}")
+    lvl, msg = solid_summary(3, 0.93, 0, 0.8)
+    if lvl != {"INFO"} or "open edge" in msg:
+        fail(f"clean decompose should not mention open edges: {lvl} {msg!r}")
+    print("[ok] solid summary flags open edges and names the fix")
+
     bpy.ops.object.mode_set(mode="OBJECT")
 
     # Extrude (#12a): a hexagonal prism fits as an extruded 6-line profile —
@@ -768,6 +781,29 @@ def main():
     if any(f.group == "BOOL" for f in bpy.context.scene.reverse.features):
         fail("clear_solid_set left BOOL features behind")
     print("[ok] solid set exported (BOOL filter) and cleared")
+
+    # Select Non-Manifold (Part Inspector remediation): an open mesh — a lone
+    # plane has 4 boundary edges — must land in Edit Mode with exactly those
+    # edges selected; a closed cube must refuse and leave the mode untouched.
+    bpy.ops.object.mode_set(mode="OBJECT")
+    bpy.ops.mesh.primitive_plane_add(location=(0.0, -70.0, 0.0))
+    plane = bpy.context.active_object
+    if bpy.ops.reverse.select_non_manifold() != {"FINISHED"}:
+        fail("select_non_manifold refused an open mesh")
+    if plane.mode != "EDIT":
+        fail("select_non_manifold should end in Edit Mode for repair")
+    pbm = bmesh.from_edit_mesh(plane.data)
+    n_sel = sum(1 for e in pbm.edges if e.select)
+    if n_sel != 4:
+        fail(f"expected the plane's 4 boundary edges selected, got {n_sel}")
+    bpy.ops.object.mode_set(mode="OBJECT")
+    bpy.ops.mesh.primitive_cube_add(location=(0.0, -75.0, 0.0))
+    closed = bpy.context.active_object
+    if bpy.ops.reverse.select_non_manifold() != {"CANCELLED"}:
+        fail("select_non_manifold should refuse a manifold mesh")
+    if closed.mode != "OBJECT":
+        fail("refusing on a manifold mesh must not change the mode")
+    print("[ok] select non-manifold: open plane → 4 edges in Edit Mode; cube refused")
 
     # Overlay manager (INFRA-B): enable/disable must be leak-free — exactly one
     # draw handler while active, none after clearing.
