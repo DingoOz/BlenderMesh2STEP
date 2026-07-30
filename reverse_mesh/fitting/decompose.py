@@ -166,31 +166,6 @@ def grow_regions(graph: MeshGraph, angle_rad: float, pool=None) -> list:
     return regions
 
 
-def _fillet_alignment(result: FitResult, region: Region) -> float:
-    """Mean |cos| between a fillet's radial (cylinder-like) normal and face normals.
-
-    ``primitives.predicted_normals`` has no FILLET branch, so ``normal_alignment``
-    raises for fillets — compute it here from the partial-cylinder geometry.
-    """
-    fn = region.face_normals
-    if not len(fn) or not np.any(fn):
-        return 1.0
-    p = result.params
-    axis = np.asarray(p["axis"], dtype=float)
-    axis = axis / max(np.linalg.norm(axis), 1e-12)
-    rel = region.face_points - np.asarray(p["base"], dtype=float)
-    w = rel @ axis
-    rho = rel - np.outer(w, axis)
-    n = rho / np.clip(np.linalg.norm(rho, axis=1, keepdims=True), 1e-12, None)
-    return float(np.mean(np.abs(np.sum(n * fn, axis=1))))
-
-
-def _alignment(result: FitResult, region: Region) -> float:
-    if result.kind == "FILLET":
-        return _fillet_alignment(result, region)
-    return normal_alignment(result, region)
-
-
 def _is_degenerate(result) -> bool:
     """True for a curved primitive whose radius dwarfs its region — a flat patch
     masquerading as a giant sphere/cylinder/cone/torus (see DEGENERATE_RADIUS_RATIO)."""
@@ -216,7 +191,7 @@ def _accept(result, region, tolerance, alignment_gate) -> bool:
         return False
     if _is_degenerate(result):
         return False
-    return _alignment(result, region) >= alignment_gate
+    return normal_alignment(result, region) >= alignment_gate
 
 
 def _fit_region_variants(region, tolerance, alignment_gate, snap):
@@ -258,7 +233,7 @@ def _make_candidate(graph, result, faces, tol_dist) -> Candidate:
     norm = (resid / tol_dist) ** 2
     cost = {int(f): float(norm[i]) for i, f in enumerate(ids)}
     return Candidate(result=result, faces=tuple(int(f) for f in ids),
-                     cost=cost, alignment=_alignment(result, region_from_faces(graph, ids)))
+                     cost=cost, alignment=normal_alignment(result, region_from_faces(graph, ids)))
 
 
 def build_candidates(graph: MeshGraph, *, angles_rad, tolerance, alignment_gate,

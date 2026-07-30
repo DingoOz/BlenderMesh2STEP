@@ -153,6 +153,36 @@ AUTO_COLLECTION = "Reverse Auto"
 SOLID_COLLECTION = "Reverse Solid"
 
 
+def fit_summary(results, n_too_small, n_unfit, tolerance):
+    """``(level, message)`` for a finished fit, naming every region that dropped.
+
+    A skipped region is a piece of the selection that will never reach the STEP,
+    so the count has to be stated against the number of regions attempted —
+    reporting only what succeeded reads as complete coverage when it is not.
+    """
+    dropped = []
+    if n_too_small:
+        dropped.append(f"{n_too_small} too small")
+    if n_unfit:
+        dropped.append(f"{n_unfit} no primitive within tolerance")
+    n_regions = len(results) + n_too_small + n_unfit
+
+    if len(results) == 1 and not dropped:
+        r = results[0]
+        level = {"WARNING"} if r.rel_rms > tolerance else {"INFO"}
+        return level, f"{r.summary}  ·  RMS {r.rms:.4g} ({r.rel_rms * 100:.2f}%)"
+
+    kinds = {}
+    for r in results:
+        kinds[r.kind] = kinds.get(r.kind, 0) + 1
+    summary = ", ".join(f"{n}× {k.lower()}" for k, n in sorted(kinds.items()))
+    if dropped:
+        return ({"WARNING"},
+                f"Fitted {len(results)} of {n_regions} regions: {summary} "
+                f"— skipped {', '.join(dropped)}")
+    return {"INFO"}, f"Fitted {len(results)} regions: {summary}"
+
+
 def _snap_step(settings):
     """Resolve the active snap grid from the settings (preset or custom)."""
     return (settings.snap_step if settings.snap_preset == "CUSTOM"
@@ -396,16 +426,21 @@ class REVERSE_OT_fit_selection(Operator):
         overlay.clear_prefix("heatmap:")
 
         results = []
+        n_too_small = 0
+        n_unfit = 0
         for region, src_faces, geo in zip(regions, cluster_faces, cluster_geo):
             if len(region.points) < 3:
+                n_too_small += 1
                 continue
             result, runner_up = self._fit_region(region, settings)
-            if result is not None:
-                self._record(context, settings, result, runner_up, obj,
-                             settings.create_object, source_faces=src_faces)
-                results.append(result)
-                if settings.show_heatmap:
-                    self._push_heatmap(settings, region, result, geo, len(results) - 1)
+            if result is None:
+                n_unfit += 1
+                continue
+            self._record(context, settings, result, runner_up, obj,
+                         settings.create_object, source_faces=src_faces)
+            results.append(result)
+            if settings.show_heatmap:
+                self._push_heatmap(settings, region, result, geo, len(results) - 1)
 
         if settings.create_object:
             bpy.ops.object.mode_set(mode=prev_mode)
@@ -414,16 +449,7 @@ class REVERSE_OT_fit_selection(Operator):
             self.report({"WARNING"}, "Could not fit any primitive to the selection")
             return {"CANCELLED"}
 
-        if len(results) == 1:
-            r = results[0]
-            level = {"WARNING"} if r.rel_rms > settings.tolerance else {"INFO"}
-            self.report(level, f"{r.summary}  ·  RMS {r.rms:.4g} ({r.rel_rms * 100:.2f}%)")
-        else:
-            kinds = {}
-            for r in results:
-                kinds[r.kind] = kinds.get(r.kind, 0) + 1
-            summary = ", ".join(f"{n}× {k.lower()}" for k, n in sorted(kinds.items()))
-            self.report({"INFO"}, f"Fitted {len(results)} regions: {summary}")
+        self.report(*fit_summary(results, n_too_small, n_unfit, settings.tolerance))
         return {"FINISHED"}
 
 
@@ -1462,6 +1488,7 @@ def _format_report(info):
         lines.append("watertight ✓")
     if getattr(info, "valid", None) is False:
         lines.append("overall: INVALID topology")
+    lines.extend(getattr(info, "notes", []))
     return "\n".join(lines) if lines else str(info)
 
 

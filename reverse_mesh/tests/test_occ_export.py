@@ -642,6 +642,38 @@ def main():
     except OSError:
         pass
 
+    # Overshoot cannot extend a box/sphere/torus cutter (no single pair of ends),
+    # so the report must say so instead of implying every cutter was grown.
+    box_cut = [
+        {"kind": "BOX", "op": "ADD", "name": "body", "params": {
+            "center": (0, 0, 0), "ax": (1, 0, 0), "ay": (0, 1, 0), "az": (0, 0, 1),
+            "hx": 2.0, "hy": 2.0, "hz": 2.0}},
+        {"kind": "BOX", "op": "SUBTRACT", "name": "keyway", "params": {
+            "center": (0, 0, 2.0), "ax": (1, 0, 0), "ay": (0, 1, 0), "az": (0, 0, 1),
+            "hx": 0.5, "hy": 0.5, "hz": 0.5}},
+    ]
+    out_bc = os.path.join(os.path.dirname(__file__), "occ_boxcut.step")
+    info_bc = occ_export.export(box_cut, out_bc, unit="MM", overshoot=0.05)
+    notes = " ".join(getattr(info_bc, "notes", []))
+    if "overshoot does not apply" not in notes.lower() or "keyway" not in notes:
+        fail(f"box cutter overshoot caveat missing from report notes: {notes!r}")
+    if "box" not in notes.lower():
+        fail(f"caveat does not name the cutter kind: {notes!r}")
+    # A cylinder cutter is growable, so it must NOT raise the caveat.
+    cyl_cut = [
+        box_cut[0],
+        {"kind": "CYLINDER", "op": "SUBTRACT", "name": "bore", "params": {
+            "base": (0, 0, 0), "axis": (0, 0, 1), "radius": 0.5, "height": 4.0}},
+    ]
+    info_cc = occ_export.export(cyl_cut, out_bc, unit="MM", overshoot=0.05)
+    if any("overshoot does not apply" in n.lower() for n in getattr(info_cc, "notes", [])):
+        fail("cylinder cutter wrongly reported as un-growable")
+    print("[ok] un-growable (box) cutter flagged in report; cylinder cutter not")
+    try:
+        os.remove(out_bc)
+    except OSError:
+        pass
+
     # An inch file must be *read back* at its true size. The pure-Python writer
     # declares the unit itself, so a wrong declaration (inches labelled as mm)
     # is only visible as an absolute dimension after a real kernel import —
