@@ -209,3 +209,13 @@
 - **Root cause:** The unit table was written as a prefix lookup, which has no entry that can express inches; `IN` was pointed at the millimetre prefix to keep the lookup total, and only `units.UNITS_PER_METER` carried the real conversion.
 - **Fix applied:** Inches now emit the standard AP242 declaration — an SI millimetre unit, `DIMENSIONAL_EXPONENTS`, a `LENGTH_MEASURE_WITH_UNIT` of 25.4, and a `CONVERSION_BASED_UNIT('INCH', …)` used as the context length unit. `test_occ_export.py` writes a 2-inch cube and asserts it imports as 50.8 mm (the old code gave 2.0 mm).
 - **Prevention rule:** A unit that is not an SI multiple must be emitted as a `CONVERSION_BASED_UNIT` with an explicit factor — never as the nearest SI prefix. Every declared unit needs a round-trip test asserting an *absolute dimension* through a real kernel; structural checks cannot detect a unit mislabel.
+
+### Unfittable regions dropped out of the fit count — 2026-07-30
+
+- **Severity:** Medium
+- **Category:** Logic
+- **File(s):** `reverse_mesh/operators.py` (REVERSE_OT_fit_selection)
+- **Pattern:** Reporting a loop's successes without its skips. The per-region fit loop `continue`d past regions with fewer than 3 points and regions whose fitter returned `None`, then reported "Fitted 4 regions" — a count of what worked, phrased as if it were the whole selection. Only the all-fail case was surfaced. Each dropped region is a piece of the part that never reaches the STEP, so the file is silently incomplete.
+- **Root cause:** The skip branches and the summary were written at different times; the summary derived its count from the results list, which by construction cannot know what was discarded.
+- **Fix applied:** The loop counts `n_too_small`/`n_unfit`; the message is now built by a bpy-free `fit_summary()` helper that reports "Fitted 4 of 6 regions … skipped 1 too small, 1 no primitive within tolerance" at WARNING level. The helper is unit-tested directly for wording.
+- **Prevention rule:** When a loop can skip inputs, count the skips and state them against the total attempted. Never report a success count alone — and when the message matters, build it in a testable pure helper rather than inline at the `self.report()` call.

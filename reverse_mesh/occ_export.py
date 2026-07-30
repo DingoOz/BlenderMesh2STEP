@@ -64,13 +64,14 @@ class ExportReport(str):
     """
 
     def __new__(cls, summary, *, solids=(), free_edges=None,
-                watertight=None, valid=None, backend=""):
+                watertight=None, valid=None, backend="", notes=()):
         obj = super().__new__(cls, summary)
         obj.solids = list(solids)          # [{"index", "volume", "valid"}]
         obj.free_edges = free_edges        # int, or None if no watertight pass
         obj.watertight = watertight        # True/False/None
         obj.valid = valid                  # whole-shape BRepCheck validity
         obj.backend = backend
+        obj.notes = list(notes)            # caveats the user must see, not toasts
         return obj
 
 
@@ -142,8 +143,16 @@ def _grow_cutter(kind, p, frac, ends="BOTH"):
         base = tuple(float(c) for c in p["base"])     # on the bottom profile plane
         q["base"] = _sub(base, _scale(axis, g)) if grow_low else base
         q["height"] = h + (g if grow_low else 0.0) + (g if grow_high else 0.0)
-    # Boxes / spheres / tori have no single pair of "ends"; left unchanged.
+    # Boxes / spheres / tori have no single pair of "ends" to grow: a box's three
+    # axes are interchangeable, so picking one would be a guess, and guessing
+    # wrong eats material that should stay. Left unchanged, and reported — see
+    # UNGROWABLE_CUTTERS.
     return q
+
+
+# Cutter kinds _grow_cutter cannot extend. Their end faces must be modelled past
+# the body by hand, or a coplanar boolean may leave the hole unopened.
+UNGROWABLE_CUTTERS = ("BOX", "SPHERE", "TORUS")
 
 
 def _expand_preset(p):
@@ -537,6 +546,20 @@ def export(features, filepath, *, unit="MM", merge=False, overshoot=0.05,
     # (shape, name, rgb) triples: identity feeds the XCAF named-body writer.
     labeled = [(shape, *_feat_label(feat)) for shape, feat in faces]
     note = ""
+    notes = []
+    # Overshoot silently does nothing for these kinds; say so rather than let the
+    # user believe every cutter was extended clear of the surface.
+    if overshoot > 0:
+        ungrowable = [f["name"] for f in cutters if f["kind"] in UNGROWABLE_CUTTERS]
+        if ungrowable:
+            kinds = sorted({f["kind"].lower() for f in cutters
+                            if f["kind"] in UNGROWABLE_CUTTERS})
+            notes.append(
+                f"Cutter overshoot does not apply to {'/'.join(kinds)} cutters "
+                f"({len(ungrowable)}: {', '.join(ungrowable[:4])}"
+                f"{', …' if len(ungrowable) > 4 else ''}) — they have no single "
+                "pair of ends to extend. Model them past the surface by hand if a "
+                "face of the cut is coplanar with the body.")
     skipped = []
     unmatched_fillets = list(fillet_feats)
     if do_bool and adds:
@@ -653,7 +676,7 @@ def export(features, filepath, *, unit="MM", merge=False, overshoot=0.05,
     summary = f"{note} + {len(faces)} face(s) via {backend_name()}"
     return ExportReport(summary, solids=solids, free_edges=free_edges,
                         watertight=watertight_ok, valid=all_valid,
-                        backend=backend_name())
+                        backend=backend_name(), notes=notes)
 
 
 def _make_shape(kind, p, gp_Pnt, gp_Dir, gp_Ax3, gp_Pln,

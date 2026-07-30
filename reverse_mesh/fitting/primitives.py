@@ -832,7 +832,9 @@ def predicted_normals(result: FitResult, pts: np.ndarray) -> np.ndarray:
     if result.kind == "SPHERE":
         d = pts - p["center"]
         return d / np.clip(np.linalg.norm(d, axis=1, keepdims=True), 1e-12, None)
-    if result.kind == "CYLINDER":
+    if result.kind in ("CYLINDER", "FILLET"):
+        # A fillet is a trimmed partial cylinder: same radial normal, and the
+        # angular trim does not change the normal at a point on the surface.
         rel = pts - p["base"]
         w = rel @ p["axis"]
         rho = rel - np.outer(w, p["axis"])

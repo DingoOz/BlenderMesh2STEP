@@ -26,6 +26,7 @@ from fitting import (  # noqa: E402
     fit_robust,
     fit_sphere,
     fit_torus,
+    normal_alignment,
     signed_distances,
     snap_result,
 )
@@ -377,6 +378,20 @@ def main():
     # A near-full ring is a cylinder, not a fillet → declined.
     pts, nrm = _sample_cylinder()
     results.append(_check("fillet declines full ring", fit_fillet(_region(pts, nrm)) is None))
+
+    # predicted_normals must be total over every FitResult kind: FILLET used to
+    # fall through to a ValueError, so any caller checking normal agreement on a
+    # fillet crashed (only decompose.py had a local workaround).
+    fpts, fnrm = _sample_fillet(r=1.5, span_deg=90.0)
+    freg = _region(fpts, fnrm)
+    ffit = fit_fillet(freg)
+    try:
+        align = normal_alignment(ffit, freg)
+        ok_align = abs(align - 1.0) < 1e-3
+        detail = f"alignment={align:.6f}"
+    except ValueError as exc:
+        ok_align, detail = False, f"raised ValueError({exc})"
+    results.append(_check("fillet normals: normal_alignment is total", ok_align, detail))
 
     # Pattern propagation (#8): 6 holes on a bolt circle, plus two decoys.
     bolt_r = 5.0

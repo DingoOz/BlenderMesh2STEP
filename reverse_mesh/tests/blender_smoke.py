@@ -202,6 +202,29 @@ def main():
     if len(kinds) != 6 or any(k != "PLANE" for k in kinds):
         fail(f"expected 6 planes, got {kinds}")
     print("[ok] cube → 6 planes (not a sphere)")
+
+    # Regions the fitter cannot explain used to vanish from the count, so a
+    # partial result read as a complete one. The summary must state both numbers.
+    from reverse_mesh.operators import fit_summary
+
+    class _R:
+        def __init__(self, kind):
+            self.kind, self.rms, self.rel_rms = kind, 1e-9, 1e-9
+            self.summary = f"{kind} x"
+
+    lvl, msg = fit_summary([_R("PLANE")] * 4, 1, 1, 0.02)
+    if lvl != {"WARNING"} or "4 of 6 regions" not in msg:
+        fail(f"dropped regions not reported as '4 of 6': {lvl} {msg!r}")
+    if "1 too small" not in msg or "1 no primitive within tolerance" not in msg:
+        fail(f"dropped-region reasons missing: {msg!r}")
+    lvl, msg = fit_summary([_R("PLANE")] * 6, 0, 0, 0.02)
+    if lvl != {"INFO"} or "6 regions" not in msg or "of" in msg.split(":")[0]:
+        fail(f"complete fit should not mention a shortfall: {msg!r}")
+    lvl, msg = fit_summary([_R("CYLINDER")], 0, 1, 0.02)
+    if lvl != {"WARNING"} or "1 of 2 regions" not in msg:
+        fail(f"single fit with a drop must still report the shortfall: {msg!r}")
+    print("[ok] fit summary names dropped regions ('4 of 6 … skipped')")
+
     bpy.ops.object.mode_set(mode="OBJECT")
 
     # Extrude (#12a): a hexagonal prism fits as an extruded 6-line profile —
