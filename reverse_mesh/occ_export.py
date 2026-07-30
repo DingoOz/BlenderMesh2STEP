@@ -618,6 +618,21 @@ def export(features, filepath, *, unit="MM", merge=False, overshoot=0.05,
             labeled.append((shape, *_feat_label(feat)))
     if fillet_feats and unmatched_fillets:
         note += f" — {len(unmatched_fillets)} fillet(s) unmatched (kept as patches)"
+        # 'Fillets as real blends' is on by default but only runs on a single
+        # base body, so it can quietly do nothing. Distinguish that from an
+        # edge that genuinely could not be matched.
+        if not (do_bool and adds):
+            fillets_skipped_reason = (
+                f"'Fillets as real blends' did nothing: {len(unmatched_fillets)} "
+                "fillet(s) stayed loose patches because the export produced no "
+                "single base body. Enable 'Merge into one solid' (or add a "
+                "cutter) to round the real edges.")
+        else:
+            fillets_skipped_reason = (
+                f"{len(unmatched_fillets)} fillet(s) found no matching edge on "
+                "the solid and were kept as loose trimmed patches — the body is "
+                "not rounded there.")
+        notes.append(fillets_skipped_reason)
 
     # Combine into one compound (for the watertight pass + validation report).
     builder = BRep_Builder()
@@ -672,6 +687,14 @@ def export(features, filepath, *, unit="MM", merge=False, overshoot=0.05,
         all_valid = bool(BRepCheck_Analyzer(compound).IsValid())
     except Exception:
         solids, all_valid = [], None
+
+    # A part that arrives in CAD as N loose bodies instead of one is the most
+    # common surprise of a default export, and nothing else in the file says so.
+    if len(solids) > 1 and not merge:
+        notes.append(
+            f"Result: {len(solids)} separate bodies, not one part. Enable "
+            "'Merge into one solid' if this should be a single solid for "
+            "manufacture.")
 
     summary = f"{note} + {len(faces)} face(s) via {backend_name()}"
     return ExportReport(summary, solids=solids, free_edges=free_edges,

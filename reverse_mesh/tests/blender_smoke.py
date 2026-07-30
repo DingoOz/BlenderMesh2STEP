@@ -548,6 +548,42 @@ def main():
     us.system = "METRIC"
     print("[ok] unitless scene flagged in the report; manual scale exempt")
 
+    # Per-feature status outlives the toast: a cutter the pure-Python writer
+    # could not cut has to stay visible on the feature after the export.
+    from reverse_mesh.operators import EXPORT_STATUS_PREFIX
+    feats_all = bpy.context.scene.reverse.features
+    cutters = [f for f in feats_all if f.operation == "SUBTRACT"]
+    if not cutters:
+        cutters = [feats_all[0]]
+        cutters[0].operation = "SUBTRACT"
+        cut_obj = bpy.data.objects.get(cutters[0].object_name)
+        if cut_obj is not None:
+            cut_obj["reverse"]["op"] = "SUBTRACT"
+    out_st = os.path.join(os.path.dirname(__file__), "smoke_status.step")
+    if bpy.ops.reverse.export_step(filepath=out_st, unit="MM", backend="PUREPYTHON",
+                                   py_cutters="MARK") != {"FINISHED"}:
+        fail("pure-Python export for the status check failed")
+    flagged = [f for f in bpy.context.scene.reverse.features
+               if f.status.startswith(EXPORT_STATUS_PREFIX)]
+    if not flagged:
+        fail("pure-Python export did not flag any uncut cutter on its feature")
+    if "not cut" not in flagged[0].status:
+        fail(f"cutter status does not say it was not cut: {flagged[0].status!r}")
+    # A clean export clears the previous export's statuses.
+    for f in bpy.context.scene.reverse.features:
+        if f.operation == "SUBTRACT":
+            f.operation = "ADD"
+            o = bpy.data.objects.get(f.object_name)
+            if o is not None and "reverse" in o:
+                o["reverse"]["op"] = "ADD"
+    if bpy.ops.reverse.export_step(filepath=out_st, unit="MM",
+                                   backend="PUREPYTHON") != {"FINISHED"}:
+        fail("second pure-Python export failed")
+    if any(f.status.startswith(EXPORT_STATUS_PREFIX)
+           for f in bpy.context.scene.reverse.features):
+        fail("export statuses were not cleared when the problem went away")
+    print("[ok] uncut cutters flagged on their feature; cleared on a clean export")
+
     # Fail-loud export: a *runtime* OCCT failure must never fall through to the
     # pure-Python writer, which cannot cut — that would hand back a plausible
     # file with its holes filled in.

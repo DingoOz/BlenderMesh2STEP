@@ -93,6 +93,14 @@ and arcs extruded along an axis. Today those fall through to faceted
 - Extend `fitting/solidfit.py` beyond sphere/cylinder/box: inscribed cones
   and tori, finer SDF sampling, non-PCA cylinder axes.
 
+### Deferred decisions
+- **Flip the healing defaults (`merge_solids` on):** deferred one release.
+  The 2026-07 report work makes the consequence visible first — the export
+  report calls out multi-body results and skipped fillet blends, and the
+  dialog hints at Merge when several additive features are present — so
+  existing scripts keep today's behaviour while users can see why they might
+  want the flag. Revisit once that release has been out.
+
 ## Future directions (captured, not yet scheduled)
 
 ### A. Connect CAD artefacts to Blender simulation

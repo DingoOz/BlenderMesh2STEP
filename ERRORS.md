@@ -219,3 +219,13 @@
 - **Root cause:** The skip branches and the summary were written at different times; the summary derived its count from the results list, which by construction cannot know what was discarded.
 - **Fix applied:** The loop counts `n_too_small`/`n_unfit`; the message is now built by a bpy-free `fit_summary()` helper that reports "Fitted 4 of 6 regions … skipped 1 too small, 1 no primitive within tolerance" at WARNING level. The helper is unit-tested directly for wording.
 - **Prevention rule:** When a loop can skip inputs, count the skips and state them against the total attempted. Never report a success count alone — and when the message matters, build it in a testable pure helper rather than inline at the `self.report()` call.
+
+### Fillet blending no-ops silently on multi-body results — 2026-07-30
+
+- **Severity:** Medium
+- **Category:** Logic
+- **File(s):** `reverse_mesh/occ_export.py`, `reverse_mesh/operators.py` (`_format_report`)
+- **Pattern:** An option that is a precondition-guarded no-op with no feedback. `blend_fillets=True` requires a single fused base body; with `merge_solids` off (the default) or an unmatched edge, the blend step simply did nothing — the report still read like a success, and the user's only clue was the missing fillet in a downstream CAD tool. Toast warnings that did fire vanished on the next click, leaving no persistent trace on the feature that caused them.
+- **Root cause:** The blend step returned early on its precondition instead of telling the caller why, and all export diagnostics lived in transient reports rather than on the features they describe.
+- **Fix applied:** `ExportReport` gained `notes`/`fillets_skipped_reason`; the Validation Report now states why fillets were skipped, flags multi-body results with the Merge hint, and warns when overshoot cannot apply to box/sphere/torus cutters. `ReverseFeature.status` persists per-feature export/fit warnings (red icon in the list, wrapped alert in the detail box) until the next re-fit or clean export.
+- **Prevention rule:** Any option that can no-op on an unmet precondition must record the reason in the result it returns, and the report layer must print it. Diagnostics about a specific feature belong on that feature as persistent state, not only in a transient toast.

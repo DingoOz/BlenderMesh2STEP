@@ -13,6 +13,24 @@ def occt_ready():
     return occ_export.is_available()
 
 
+def draw_wrapped(layout, text, *, icon="NONE", width=38):
+    """Lay out ``text`` over as many label rows as it needs.
+
+    Blender labels neither wrap nor scroll, so a long message is simply cut off
+    at the panel edge — which is how a warning ends up unreadable. The icon goes
+    on the first row only.
+    """
+    line = ""
+    for word in text.split():
+        if line and len(line) + len(word) + 1 > width:
+            layout.label(text=line, icon=icon)
+            icon, line = "NONE", word
+        else:
+            line = f"{line} {word}".strip()
+    if line:
+        layout.label(text=line, icon=icon)
+
+
 def draw_no_occt_cutter_warning(layout):
     """Red inline notice: subtractive features cannot be cut without OCCT."""
     warn = layout.column(align=True)
@@ -48,6 +66,10 @@ class REVERSE_UL_features(UIList):
         row.label(text=label, icon=icon_for.get(item.kind, "DOT"))
         # Built primitives are exact by construction — an RMS would be noise.
         row.label(text="exact" if item.group == "BUILD" else f"RMS {item.rms:.3g}")
+        if item.status:
+            sub = row.row(align=True)
+            sub.alert = True
+            sub.label(text="", icon="ERROR")
 
 
 class REVERSE_PT_build(Panel):
@@ -281,6 +303,10 @@ class REVERSE_PT_features(Panel):
                       icon="REMOVE" if item.operation == "SUBTRACT" else "ADD")
             if item.runner_up:
                 box.label(text=f"Auto: {item.runner_up}", icon="SHADERFX")
+            if item.status:
+                warn = box.column(align=True)
+                warn.alert = True
+                draw_wrapped(warn, item.status, icon="ERROR")
             if item.kind in {"CYLINDER", "CONE"}:
                 box.prop(item, "thread_spec", icon="MOD_SCREW")
             if item.kind == "CYLINDER" and item.operation == "SUBTRACT":
