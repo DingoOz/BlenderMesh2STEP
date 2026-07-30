@@ -171,6 +171,13 @@ Or build it yourself:
 blender --command extension build --source-dir reverse_mesh --output-dir dist
 ```
 
+For boolean-cut solids, install the OCCT kernel from the Reverse panel (one
+click, ~220 MB from PyPI — the binding plus the VTK libraries it links). It is
+not bundled because the per-platform payload exceeds the extensions.blender.org
+size ceiling. **Air-gapped machine?** On any connected machine with the same OS
+and Python as your Blender run `pip download cadquery-ocp -d occt-wheels`, copy
+the folder over, and use **Install from downloaded wheels…** in the panel.
+
 ## Tests
 
 ```bash

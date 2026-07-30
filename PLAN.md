@@ -49,9 +49,19 @@ written as filled material) lived in the layers CI does not exercise.*
 - Treat missing OCCT as a degraded mode in the UI: persistent notice in the
   Reverse and Export panels, boolean/watertight options clearly labelled as
   requiring the kernel, one-click install kept front and centre.
-- Investigate bundling per-platform `cadquery-ocp` wheels via
-  `blender_manifest.toml` `wheels = [...]` (subject to the
-  extensions.blender.org size ceiling); otherwise keep install-on-demand.
+- ~~Investigate bundling per-platform `cadquery-ocp` wheels via
+  `blender_manifest.toml` `wheels = [...]`~~ **Investigated 2026-07-30:
+  size-gated, not viable.** The numbers: `cadquery-ocp` is 46–68 MB per
+  platform, but its monolithic `OCP.*.so` hard-links 58 VTK shared
+  libraries, so `vtk` (81–146 MB per platform) must ship too — ~214 MB for
+  linux-x64 alone, over the ~200 MB extensions.blender.org ceiling even
+  with `--split-platforms` one-platform-per-zip builds. Supporting
+  Blender 4.2 (Python 3.11) through 5.x (3.13) would double it again per
+  platform. Kept install-on-demand instead, and added an offline
+  wheel-folder mode to `REVERSE_OT_install_occt` (`pip download
+  cadquery-ocp` on any connected machine → point the installer at the
+  folder) for air-gapped setups. Revisit only if upstream ever splits a
+  VTK-free OCP wheel or the size ceiling moves.
 - CI: add a plain-Python job that installs `cadquery-ocp` and runs
   `test_occ_export.py`; add a headless-Blender job for `blender_smoke.py`
   and `test_forward.py`. CI currently gates only the pure-NumPy core.
