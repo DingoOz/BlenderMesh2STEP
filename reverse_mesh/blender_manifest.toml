@@ -16,10 +16,11 @@ license = ["SPDX:GPL-3.0-or-later"]
 
 # Discovery
 tags = ["Mesh", "Modeling"]
-website = "https://github.com/nico-schluter/Reverse"
+website = "https://github.com/DingoOz/BlenderMesh2STEP"
 
-# Permissions — this add-on only reads/writes the open .blend, no net/files.
 [permissions]
+network = "Optional pip install of the OCCT kernel (cadquery-ocp) from PyPI"
+files = "Write STEP and PMI sidecar files to user-chosen paths"
 
 # Build settings: exclude dev cruft from the packaged .zip
 [build]
