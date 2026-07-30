@@ -642,6 +642,44 @@ def main():
     except OSError:
         pass
 
+    # An inch file must be *read back* at its true size. The pure-Python writer
+    # declares the unit itself, so a wrong declaration (inches labelled as mm)
+    # is only visible as an absolute dimension after a real kernel import —
+    # topology and validity look perfect either way.
+    from reverse_mesh import step_export
+    from OCP.Bnd import Bnd_Box
+    from OCP.BRepBndLib import BRepBndLib
+
+    inch_box = [{"kind": "BOX", "name": "b", "params": {
+        "center": (0, 0, 0), "ax": (1, 0, 0), "ay": (0, 1, 0), "az": (0, 0, 1),
+        "hx": 1.0, "hy": 1.0, "hz": 1.0}}]                  # a 2-inch cube
+    out_in = os.path.join(os.path.dirname(__file__), "occ_inch.step")
+    with open(out_in, "w", encoding="ascii", errors="replace") as fp:
+        fp.write(step_export.build_step(inch_box, unit="IN"))
+    rin = STEPControl_Reader()
+    if rin.ReadFile(out_in) != IFSelect_RetDone:
+        fail("inch STEP file could not be read back")
+    rin.TransferRoots()
+    shape_in = rin.OneShape()
+    bb = Bnd_Box()
+    BRepBndLib.Add_s(shape_in, bb)
+    xmin, ymin, zmin, xmax, ymax, zmax = bb.Get()
+    side = max(xmax - xmin, ymax - ymin, zmax - zmin)
+    # OCCT normalises imported geometry to mm: 2 in = 50.8 mm.
+    print(f"[info] inch cube read back as {side:.3f} mm (expect 50.8)")
+    if abs(side - 50.8) > 0.1:
+        fail(f"inch unit declaration wrong: 2-inch cube imported as {side:.3f} mm "
+             "(50.8 expected; 2.0 means the file claimed mm)")
+    pr_in = GProp_GProps()
+    BRepGProp.VolumeProperties_s(shape_in, pr_in)
+    if abs(pr_in.Mass() - 50.8 ** 3) > 50.0:
+        fail(f"inch cube volume {pr_in.Mass():.1f} mm³ != {50.8 ** 3:.1f}")
+    print("[ok] pure-Python inch file imports at true size (50.8 mm cube)")
+    try:
+        os.remove(out_in)
+    except OSError:
+        pass
+
     for f in (out, out2):
         try:
             os.remove(f)

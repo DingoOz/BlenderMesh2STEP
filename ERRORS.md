@@ -199,3 +199,13 @@
 - **Root cause:** `--python-exit-code` was never set, and the suite's own `fail()` helper uses `sys.exit(1)`, which masked the gap: every deliberate failure exited correctly, so nobody noticed accidental ones did not.
 - **Fix applied:** Both Blender CI steps now pass `--python-exit-code 1`; `blender_smoke.py` gained an `expect_refused()` helper that accepts either the `RuntimeError` or `{"CANCELLED"}` from an operator that refuses.
 - **Prevention rule:** Always run Blender test scripts with `--python-exit-code 1`. When asserting that an operator refuses, never compare the return value alone — an `{"ERROR"}` report raises `RuntimeError` through `bpy.ops`, so wrap the call.
+
+### Inches declared as millimetres — silent ×25.4 size error — 2026-07-30
+
+- **Severity:** High
+- **Category:** API Misuse
+- **File(s):** `reverse_mesh/step_export.py` (`_units_context`)
+- **Pattern:** Expressing a non-SI unit as an SI prefix. `_units_context` mapped `IN` to `SI_UNIT(.MILLI.,.METRE.)`, so an inch export scaled its coordinates to inches but *declared* millimetres. Every consumer then read the part 25.4× too small. The file is structurally perfect — valid topology, correct solid count, `BRepCheck_Analyzer.IsValid()` true — so nothing short of an absolute-dimension check finds it. Same shape as the 2026-06-10 scene-units defect: unit metadata treated as cosmetic.
+- **Root cause:** The unit table was written as a prefix lookup, which has no entry that can express inches; `IN` was pointed at the millimetre prefix to keep the lookup total, and only `units.UNITS_PER_METER` carried the real conversion.
+- **Fix applied:** Inches now emit the standard AP242 declaration — an SI millimetre unit, `DIMENSIONAL_EXPONENTS`, a `LENGTH_MEASURE_WITH_UNIT` of 25.4, and a `CONVERSION_BASED_UNIT('INCH', …)` used as the context length unit. `test_occ_export.py` writes a 2-inch cube and asserts it imports as 50.8 mm (the old code gave 2.0 mm).
+- **Prevention rule:** A unit that is not an SI multiple must be emitted as a `CONVERSION_BASED_UNIT` with an explicit factor — never as the nearest SI prefix. Every declared unit needs a round-trip test asserting an *absolute dimension* through a real kernel; structural checks cannot detect a unit mislabel.

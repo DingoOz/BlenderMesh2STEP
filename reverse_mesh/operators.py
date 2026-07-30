@@ -1640,6 +1640,11 @@ class REVERSE_OT_export_step(Operator, ExportHelper):
         return units.effective_scale(self.unit, system=us.system,
                                      scale_length=us.scale_length)
 
+    def _unitless_scene(self, context):
+        """True when the scale is being assumed rather than derived."""
+        return (self.scale_mode == "SCENE"
+                and context.scene.unit_settings.system == "NONE")
+
     def invoke(self, context, event):
         # Default the STEP unit to the scene's display unit, unless the caller
         # already chose one explicitly.
@@ -1688,6 +1693,12 @@ class REVERSE_OT_export_step(Operator, ExportHelper):
         row.prop(self, "scale")
         eff = self._effective_scale(context)
         layout.label(text=f"Effective scale: 1 BU → {eff:g} {self.unit.lower()}")
+        if self._unitless_scene(context):
+            warn = layout.column(align=True)
+            warn.alert = True
+            warn.label(text="Scene has no unit system — 1 BU written", icon="ERROR")
+            warn.label(text=f"as 1 {self.unit.lower()} by assumption.")
+            warn.label(text="Set Scene Properties > Units, or use Manual.")
 
         layout.prop(self, "use_selection")
         layout.prop(self, "group_filter")
@@ -1720,6 +1731,13 @@ class REVERSE_OT_export_step(Operator, ExportHelper):
                         drift_warnings.append(f"⚠ {o.name}: {msg}")
         for msg in drift_warnings:
             self.report({"WARNING"}, msg)
+
+        # Lines every report path carries, whichever backend runs or fails.
+        prelude = list(drift_warnings)
+        if self._unitless_scene(context):
+            unit_warning = units.none_system_warning(self.unit)
+            self.report({"WARNING"}, unit_warning)
+            prelude.insert(0, unit_warning)
 
         if not self.include_leftovers:
             features = [f for f in features if f["kind"] != "MESH_PATCH"]
@@ -1757,7 +1775,7 @@ class REVERSE_OT_export_step(Operator, ExportHelper):
             msg = ("OCCT kernel not installed — install it from the Reverse panel, "
                    "or choose Backend: Pure Python to write a reference-only file.")
             self.report({"ERROR"}, msg)
-            context.scene.reverse.last_report = "\n".join(drift_warnings + [msg])
+            context.scene.reverse.last_report = "\n".join(prelude + [msg])
             return {"CANCELLED"}
 
         if use_occt:
@@ -1772,7 +1790,7 @@ class REVERSE_OT_export_step(Operator, ExportHelper):
                                          ordered=self.ordered_booleans,
                                          blend_fillets=self.blend_fillets)
                 context.scene.reverse.last_report = "\n".join(
-                    drift_warnings + [_format_report(info)])
+                    prelude + [_format_report(info)])
                 self.report({"INFO"}, f"Exported via OCCT: {info}")
                 return {"FINISHED"}
             except Exception as exc:
@@ -1786,7 +1804,7 @@ class REVERSE_OT_export_step(Operator, ExportHelper):
                         pass
                 tb = traceback.format_exc().strip().splitlines()[-_TRACEBACK_LINES:]
                 context.scene.reverse.last_report = "\n".join(
-                    drift_warnings
+                    prelude
                     + [f"OCCT export FAILED: {exc}", "", *tb, "", PY_FALLBACK_HINT])
                 self.report({"ERROR"},
                             f"OCCT export failed ({exc}) — no file written. "
@@ -1814,10 +1832,10 @@ class REVERSE_OT_export_step(Operator, ExportHelper):
         except OSError as exc:
             msg = f"Could not write {self.filepath}: {exc.strerror or exc}"
             self.report({"ERROR"}, msg)
-            context.scene.reverse.last_report = "\n".join(drift_warnings + [msg])
+            context.scene.reverse.last_report = "\n".join(prelude + [msg])
             return {"CANCELLED"}
 
-        report_lines = list(drift_warnings)
+        report_lines = list(prelude)
         if n_cut:
             verb = {"SKIP": "skipped",
                     "MARK": "written as red 'cutter:' reference solids",

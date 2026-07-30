@@ -29,6 +29,19 @@ def effective_scale(step_unit, *, system, scale_length):
     return float(scale_length) * UNITS_PER_METER.get(step_unit, 1000.0)
 
 
+def none_system_warning(step_unit):
+    """Warning text for exporting a scene whose unit system is 'None'.
+
+    Such a scene carries no physical scale, so the exporter can only assume
+    1 BU = 1 output unit. That assumption is often wrong by a factor of 1000,
+    and the resulting file looks perfectly valid — so say so rather than
+    letting the size error travel silently.
+    """
+    return (f"Scene unit system is 'None' — wrote 1 BU = 1 {step_unit.lower()} "
+            "by assumption, not from the scene scale. Set Scene Properties > "
+            "Units, or export with a Manual scale, if that is not what you want.")
+
+
 def step_unit_for_scene(system, length_unit):
     """The most natural STEP unit ('MM' | 'M' | 'IN') for a scene's unit display."""
     if system == "IMPERIAL":

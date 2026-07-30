@@ -229,6 +229,33 @@ def main():
           units.step_unit_for_scene("METRIC", "MILLIMETERS") == "MM")
     check("units: unitless scene defaults to MM",
           units.step_unit_for_scene("NONE", "") == "MM")
+    check("units: unitless scene warning names the assumption",
+          "1 BU = 1 mm" in units.none_system_warning("MM"))
+
+    # Inches are not an SI prefix: the file must declare a conversion-based
+    # INCH unit of 25.4 mm, or consumers read the part 25.4x too small.
+    box_in = {"kind": "BOX", "name": "b",
+              "params": {"center": (0, 0, 0), "ax": (1, 0, 0), "ay": (0, 1, 0),
+                         "az": (0, 0, 1), "hx": 1.0, "hy": 1.0, "hz": 1.0}}
+    inch = se.build_step([box_in], unit="IN")
+    check("inch unit: CONVERSION_BASED_UNIT('INCH'", "CONVERSION_BASED_UNIT('INCH'," in inch)
+    check("inch unit: 25.4 mm conversion factor",
+          "LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4)," in inch)
+    check("inch unit: dimensional exponents declared",
+          "DIMENSIONAL_EXPONENTS(1.,0.,0.,0.,0.,0.,0.)" in inch)
+    # The context's length unit must be the INCH entity, not the raw mm one.
+    m_ctx = re.search(r"GLOBAL_UNIT_ASSIGNED_CONTEXT\(\((#\d+),", inch)
+    check("inch unit: context references a length unit", m_ctx is not None)
+    if m_ctx:
+        line = next(ln for ln in inch.splitlines() if ln.startswith(m_ctx.group(1) + "="))
+        check("inch unit: context length unit is INCH, not mm",
+              "CONVERSION_BASED_UNIT('INCH'," in line)
+    mm_out = se.build_step([box_in], unit="MM")
+    check("mm unit still declares SI milli-metre",
+          "SI_UNIT(.MILLI.,.METRE.)" in mm_out
+          and "CONVERSION_BASED_UNIT" not in mm_out)
+    check("inch and mm files differ only by the unit declaration",
+          inch.count("CARTESIAN_POINT") == mm_out.count("CARTESIAN_POINT"))
 
     print(f"\n{'ALL STEP CHECKS PASSED' if ok else 'STEP CHECKS FAILED'}")
     sys.exit(0 if ok else 1)
