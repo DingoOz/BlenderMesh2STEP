@@ -361,6 +361,10 @@ class REVERSE_PT_inspect(Panel):
         row.operator("reverse.part_stats", icon="INFO", text="Part Stats (active mesh)")
 
         stats = context.scene.reverse.last_stats
+        row = layout.row()
+        row.enabled = obj is not None and obj.type == "MESH"
+        row.alert = "Watertight: NO" in stats
+        row.operator("reverse.select_non_manifold", icon="RESTRICT_SELECT_OFF")
         if not stats:
             layout.label(text="Select a mesh and click Part Stats", icon="MESH_DATA")
             return

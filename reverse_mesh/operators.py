@@ -189,6 +189,22 @@ def fit_summary(results, n_too_small, n_unfit, tolerance):
     return {"INFO"}, f"Fitted {len(results)} regions: {summary}"
 
 
+def solid_summary(n_results, coverage, n_open_edges, min_coverage):
+    """``(level, message)`` for a finished solid decompose, naming open edges.
+
+    The SDF sampling reads inside/outside from surface normals, so open edges
+    make both the decomposition and a later watertight export unreliable — the
+    summary has to say so and point at the remediation, not just at the count.
+    """
+    msg = (f"Solid decompose: {n_results} primitives, "
+           f"{coverage * 100:.0f}% volume covered")
+    if n_open_edges:
+        msg += (f" · mesh has {n_open_edges} open edge(s) — decomposition and "
+                "watertight export may fail; see Part Inspector > Select Non-Manifold")
+    level = {"WARNING"} if coverage < min_coverage or n_open_edges else {"INFO"}
+    return level, msg
+
+
 def _snap_step(settings):
     """Resolve the active snap grid from the settings (preset or custom)."""
     return (settings.snap_step if settings.snap_preset == "CUSTOM"
@@ -1126,12 +1142,7 @@ class REVERSE_OT_solid_decompose(Operator):
                 pass
             _add_built_feature(context, s, r, o, "BOOL")
 
-        msg = (f"Solid decompose: {len(results)} primitives, "
-               f"{coverage * 100:.0f}% volume covered")
-        if nm:
-            msg += f" · warning: mesh not watertight ({nm} open edges) — signs may be off"
-        level = ({"WARNING"} if coverage < s.solid_min_coverage or nm else {"INFO"})
-        self.report(level, msg)
+        self.report(*solid_summary(len(results), coverage, nm, s.solid_min_coverage))
         return {"FINISHED"}
 
 
@@ -1974,6 +1985,46 @@ class REVERSE_OT_install_occt(Operator):
         return {"FINISHED"}
 
 
+class REVERSE_OT_select_non_manifold(Operator):
+    """Select the open/non-manifold edges so they can be repaired
+
+    Enters Edit Mode with only the problem edges selected — the same edges
+    Part Stats counts against watertightness. Fix them (Merge by Distance,
+    F to fill holes), then re-run Part Stats to confirm. If the mesh is
+    already manifold this leaves the mode untouched and says so.
+    """
+
+    bl_idname = "reverse.select_non_manifold"
+    bl_label = "Select Non-Manifold"
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        obj = context.active_object
+        return obj is not None and obj.type == "MESH"
+
+    def execute(self, context):
+        obj = context.active_object
+        prior_mode = obj.mode
+        if prior_mode != "OBJECT":
+            # Flush any live edit-mesh changes so the count reads current data.
+            bpy.ops.object.mode_set(mode="OBJECT")
+        n = _non_manifold_edges(obj)
+        if n == 0:
+            if prior_mode != "OBJECT":
+                bpy.ops.object.mode_set(mode=prior_mode)
+            self.report({"INFO"}, f"{obj.name} is manifold — nothing to select")
+            return {"CANCELLED"}
+        bpy.ops.object.mode_set(mode="EDIT")
+        context.tool_settings.mesh_select_mode = (False, True, False)
+        bpy.ops.mesh.select_all(action="DESELECT")
+        bpy.ops.mesh.select_non_manifold()
+        self.report({"WARNING"},
+                    f"{n} non-manifold edge(s) selected on {obj.name} — repair "
+                    "them (e.g. Merge by Distance, F to fill), then re-run Part Stats")
+        return {"FINISHED"}
+
+
 class REVERSE_OT_part_stats(Operator):
     """Report CAD stats for the active mesh: size, volume, area, watertightness
 
@@ -2123,6 +2174,7 @@ classes = (
     REVERSE_OT_set_cut_mode,
     REVERSE_OT_select_feature_object,
     REVERSE_OT_export_step,
+    REVERSE_OT_select_non_manifold,
     REVERSE_OT_part_stats,
     REVERSE_OT_install_occt,
 )
